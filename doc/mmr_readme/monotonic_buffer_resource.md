@@ -233,7 +233,7 @@ using void_pointer =
 - 从底层地址构造回 `void_pointer`；
 - 足以表示缓冲区中的偏移地址。
 
-不满足这些条件的 fancy pointer 会在相应成员函数实例化时编译失败。
+资源内部用于管理上游块的对象节点通过 `std::pointer_traits::pointer_to` 获取指针，不应依赖裸指针构造。不满足这些条件的 fancy pointer 会在相应成员函数实例化时编译失败。
 
 ## 示例
 

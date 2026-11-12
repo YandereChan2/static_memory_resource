@@ -174,7 +174,9 @@ using allocator_pointer =
 - 默认 `void*` 资源得到普通的 `T*` 分配器指针。
 - 自定义 fancy `void_pointer` 资源会得到同族的缀饰指针（fancy pointer）。
 
-使用缀饰指针（fancy pointer）时，资源返回的指针必须能通过 `std::to_address` 取得地址，并且能在资源 `void_pointer`、分配器指针和目标元素指针之间完成构造或转换；否则相应分配器或资源在实例化时无法工作。
+使用缀饰指针（fancy pointer）时，资源返回的指针必须能通过 `std::to_address` 取得地址，并且能在资源 `void_pointer`、分配器指针和目标元素指针之间完成构造或转换。
+
+对于资源内部的对象节点，`mmr` 使用 `std::pointer_traits` 和 `pointer_to` 获取指针；不要依赖“从裸指针构造 fancy pointer”这种方式。用于对象链接的 fancy pointer 还需要支持侵入式链表所需的解引用和相等比较。否则相应资源会在实例化时无法工作。
 
 几个设施的空类性质如下：
 
@@ -264,6 +266,9 @@ pool.deallocate(a, 64);
 ## 细节与约束
 
 - 该设施是 header-only 的，包含 `"mmr.h"` 即可使用。
+- `mmr.h` 依赖同目录的 `third_party/intrusive_forward_list/intrusive_forward_list.h` 和 `third_party/intrusive_list/intrusive_list.h`。
+- 这两个依赖在本仓库中以 git submodule 形式提供；克隆仓库时使用 `git clone --recurse-submodules`，或之后执行 `git submodule update --init --recursive`。需要更新到依赖仓库最新版本时执行 `git submodule update --remote --merge`。
+- MSVC 在非 UTF-8 代码页下建议使用 `/utf-8`，因为依赖的头文件包含中文注释。
 - 该头文件要求 C++23。
 - `allocator` 遵守标准分配器的基本要求，可与 `std::allocator_traits` 和标准容器配合。
 - `allocator` 的 `operator==` 比较的是**保存的资源指针指向的资源对象**，不是指针地址；空类分配器恒等。

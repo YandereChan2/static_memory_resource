@@ -1,0 +1,8 @@
+[submodule "third_party/intrusive_forward_list"]
+	path = third_party/intrusive_forward_list
+	url = https://github.com/YandereChan2/intrusive_forward_list.git
+	branch = main
+[submodule "third_party/intrusive_list"]
+	path = third_party/intrusive_list
+	url = https://github.com/YandereChan2/intrusive_list.git
+	branch = main

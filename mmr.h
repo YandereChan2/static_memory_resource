@@ -8,6 +8,8 @@
 #include <memory_resource>
 #include <new>
 #include <type_traits>
+#include "third_party/intrusive_forward_list/intrusive_forward_list.h"
+#include "third_party/intrusive_list/intrusive_list.h"
 
 namespace Yc::mmr
 {
@@ -441,18 +443,25 @@ namespace Yc::mmr
 
         struct block;
 
-        using block_pointer = typename std::pointer_traits<
-            resource_void_pointer>::template rebind<block>;
         using byte_pointer = typename std::pointer_traits<
             resource_void_pointer>::template rebind<std::byte>;
 
-        struct block
+        struct block : Yc::intrusive_forward_list_node_base<resource_void_pointer>
         {
             resource_void_pointer pointer;
             std::size_t bytes;
             std::size_t alignment;
-            block_pointer next;
+
+            block(
+                resource_void_pointer p,
+                std::size_t b,
+                std::size_t a) noexcept
+                : pointer(p), bytes(b), alignment(a)
+            {
+            }
         };
+
+        using block_list = Yc::basic_intrusive_forward_list<resource_void_pointer>;
 
     public:
         using void_pointer = resource_void_pointer;
@@ -590,7 +599,7 @@ namespace Yc::mmr
         byte_pointer end_{};
         byte_pointer initial_begin_{};
         byte_pointer initial_end_{};
-        block_pointer blocks_{};
+        block_list blocks_{};
 
         void set_static_buffer() noexcept
         {
@@ -639,32 +648,18 @@ namespace Yc::mmr
 
         static upstream_pointer make_upstream_pointer(Upstream& upstream_resource) noexcept
         {
-            if constexpr (std::is_constructible_v<upstream_pointer, Upstream*>)
+            if constexpr (requires {
+                std::pointer_traits<upstream_pointer>::pointer_to(upstream_resource); })
+            {
+                return std::pointer_traits<upstream_pointer>::pointer_to(upstream_resource);
+            }
+            else if constexpr (std::is_constructible_v<upstream_pointer, Upstream*>)
             {
                 return static_cast<upstream_pointer>(&upstream_resource);
             }
             else
             {
                 return std::pointer_traits<upstream_pointer>::pointer_to(upstream_resource);
-            }
-        }
-
-        static block_pointer make_block_pointer(resource_void_pointer p) noexcept
-        {
-            if constexpr (std::is_constructible_v<block_pointer, resource_void_pointer>)
-            {
-                return static_cast<block_pointer>(p);
-            }
-            else if constexpr (std::is_constructible_v<block_pointer, block*>)
-            {
-                auto* raw = static_cast<block*>(
-                    static_cast<void*>(std::to_address(p)));
-                return static_cast<block_pointer>(raw);
-            }
-            else
-            {
-                return static_cast<block_pointer>(
-                    static_cast<void*>(std::to_address(p)));
             }
         }
 
@@ -732,8 +727,9 @@ namespace Yc::mmr
             }
 
             ::new (static_cast<void*>(raw))
-                block{p, total, block_alignment, blocks_};
-            blocks_ = make_block_pointer(p);
+                block{p, total, block_alignment};
+            blocks_.push_front(*reinterpret_cast<block*>(
+                static_cast<void*>(raw)));
 
             auto* aligned_data = static_cast<std::byte*>(data);
             current_ = make_byte_pointer(aligned_data + bytes);
@@ -743,21 +739,17 @@ namespace Yc::mmr
 
         void release_blocks() noexcept
         {
-            block_pointer current = blocks_;
-            while (std::to_address(current) != nullptr)
+            while (!blocks_.empty())
             {
-                block* raw = std::to_address(current);
-                block_pointer next = raw->next;
+                auto* raw = static_cast<block*>(&blocks_.front());
                 const auto p = raw->pointer;
                 const auto bytes = raw->bytes;
                 const auto alignment = raw->alignment;
+                blocks_.pop_front();
 
                 raw->~block();
                 this->resource().deallocate(p, bytes, alignment);
-                current = next;
             }
-
-            blocks_ = block_pointer{};
         }
     };
 
@@ -782,30 +774,23 @@ namespace Yc::mmr
         using upstream_storage = details::allocator_storage<
             Upstream, upstream_pointer, UpstreamPtr, compile_time_upstream>;
 
-        struct chunk_header;
-        using chunk_pointer =
-            typename std::pointer_traits<resource_void_pointer>::template rebind<chunk_header>;
-
-        struct chunk_header
+        struct chunk_header : Yc::intrusive_forward_list_node_base<resource_void_pointer>
         {
-            chunk_pointer prev;
             resource_void_pointer base;
             std::uint32_t high_water;
             std::uint32_t reserved;
         };
 
-        struct direct_header_fields;
-        using direct_header_pointer = typename std::pointer_traits<
-            resource_void_pointer>::template rebind<direct_header_fields>;
+        using chunk_list = Yc::basic_intrusive_forward_list<resource_void_pointer>;
 
-        struct direct_header_fields
+        struct direct_header_fields : Yc::intrusive_list_node_base<resource_void_pointer>
         {
             resource_void_pointer base;
-            direct_header_pointer prev;
-            direct_header_pointer next;
             std::size_t total;
             std::size_t alignment;
         };
+
+        using direct_list = Yc::basic_intrusive_list<resource_void_pointer>;
 
         static constexpr std::size_t align_up_constant(
             std::size_t value,
@@ -897,7 +882,7 @@ namespace Yc::mmr
                 return direct_allocate(bytes, alignment);
             }
 
-            if (std::to_address(current_chunk_) == nullptr)
+            if (chunks_.empty())
             {
                 create_chunk();
             }
@@ -966,8 +951,8 @@ namespace Yc::mmr
         }
 
     private:
-        chunk_pointer current_chunk_{};
-        direct_header_pointer direct_blocks_{};
+        chunk_list chunks_{};
+        direct_list direct_blocks_{};
 
         static std::uint64_t load_tag(const std::byte* p) noexcept
         {
@@ -1020,10 +1005,14 @@ namespace Yc::mmr
             return gap <= chunk_capacity && total <= chunk_capacity - gap;
         }
 
-        chunk_header* current_header() const noexcept
+        chunk_header* current_header() noexcept
         {
-            auto* raw = std::to_address(current_chunk_);
-            return static_cast<chunk_header*>(static_cast<void*>(raw));
+            if (chunks_.empty())
+            {
+                return nullptr;
+            }
+
+            return static_cast<chunk_header*>(&chunks_.front());
         }
 
         void create_chunk()
@@ -1038,7 +1027,6 @@ namespace Yc::mmr
 
             auto* header = reinterpret_cast<chunk_header*>(raw);
             ::new (static_cast<void*>(header)) chunk_header{};
-            header->prev = current_chunk_;
             header->base = base;
             header->high_water = static_cast<std::uint32_t>(first_block_offset);
             header->reserved = 0;
@@ -1046,7 +1034,7 @@ namespace Yc::mmr
             store_tag(raw + chunk_header_size, used_bit);
             store_tag(raw + epilogue_offset, used_bit);
 
-            current_chunk_ = make_chunk_pointer(*header);
+            chunks_.push_front(*header);
         }
 
         bool try_bump_allocate(
@@ -1225,13 +1213,8 @@ namespace Yc::mmr
                 }
             }
 
-            if (std::to_address(current_chunk_) == nullptr)
-            {
-                return;
-            }
-
-            if (static_cast<void*>(std::to_address(current_chunk_)) ==
-                static_cast<void*>(chunk) &&
+            if (!chunks_.empty() &&
+                static_cast<void*>(&chunks_.front()) == static_cast<void*>(chunk) &&
                 chunk->high_water == first_block_offset)
             {
                 release_empty_current_chunks();
@@ -1240,48 +1223,46 @@ namespace Yc::mmr
 
         void release_empty_current_chunks() noexcept
         {
-            while (true)
+            while (!chunks_.empty())
             {
-                auto* chunk = std::to_address(current_chunk_);
-                if (chunk == nullptr || chunk->high_water != first_block_offset)
+                auto* chunk = static_cast<chunk_header*>(&chunks_.front());
+                if (chunk->high_water != first_block_offset)
                 {
                     return;
                 }
 
-                chunk_pointer previous = chunk->prev;
                 void_pointer base = chunk->base;
+                chunks_.pop_front();
                 chunk->~chunk_header();
                 this->resource().deallocate(base, chunk_size, chunk_alignment);
-                current_chunk_ = previous;
             }
         }
 
         void release_chunks() noexcept
         {
-            while (std::to_address(current_chunk_) != nullptr)
+            while (!chunks_.empty())
             {
-                auto* chunk = std::to_address(current_chunk_);
-                chunk_pointer previous = chunk->prev;
+                auto* chunk = static_cast<chunk_header*>(&chunks_.front());
                 void_pointer base = chunk->base;
+                chunks_.pop_front();
                 chunk->~chunk_header();
                 this->resource().deallocate(base, chunk_size, chunk_alignment);
-                current_chunk_ = previous;
             }
         }
 
         void release_direct_blocks() noexcept
         {
-            while (std::to_address(direct_blocks_) != nullptr)
+            while (!direct_blocks_.empty())
             {
-                auto* fields = std::to_address(direct_blocks_);
-                direct_header_pointer next = fields->next;
+                auto* fields = static_cast<direct_header_fields*>(
+                    &direct_blocks_.front());
                 void_pointer base = fields->base;
                 const size_type total = fields->total;
                 const size_type alignment = fields->alignment;
 
+                direct_blocks_.pop_front();
                 fields->~direct_header_fields();
                 this->resource().deallocate(base, total, alignment);
-                direct_blocks_ = next;
             }
         }
 
@@ -1289,22 +1270,7 @@ namespace Yc::mmr
         {
             auto* fields = reinterpret_cast<direct_header_fields*>(
                 p - direct_header_size);
-            direct_header_pointer previous = fields->prev;
-            direct_header_pointer next = fields->next;
-
-            if (std::to_address(previous) == nullptr)
-            {
-                direct_blocks_ = next;
-            }
-            else
-            {
-                std::to_address(previous)->next = next;
-            }
-
-            if (std::to_address(next) != nullptr)
-            {
-                std::to_address(next)->prev = previous;
-            }
+            fields->release();
 
             void_pointer base = fields->base;
             const size_type total = fields->total;
@@ -1353,48 +1319,20 @@ namespace Yc::mmr
             fields->base = base;
             fields->total = total;
             fields->alignment = effective_alignment;
-            fields->prev = direct_header_pointer{};
-            fields->next = direct_blocks_;
 
-            if (std::to_address(direct_blocks_) != nullptr)
-            {
-                std::to_address(direct_blocks_)->prev = make_direct_pointer(*fields);
-            }
-
-            direct_blocks_ = make_direct_pointer(*fields);
+            direct_blocks_.push_front(*fields);
             store_tag(user - 8, direct_block_bit);
             return make_void_pointer(user);
         }
 
-        static chunk_pointer make_chunk_pointer(chunk_header& header) noexcept
-        {
-            if constexpr (std::is_constructible_v<chunk_pointer, chunk_header*>)
-            {
-                return static_cast<chunk_pointer>(&header);
-            }
-            else
-            {
-                return std::pointer_traits<chunk_pointer>::pointer_to(header);
-            }
-        }
-
-        static direct_header_pointer make_direct_pointer(
-            direct_header_fields& fields) noexcept
-        {
-            if constexpr (
-                std::is_constructible_v<direct_header_pointer, direct_header_fields*>)
-            {
-                return static_cast<direct_header_pointer>(&fields);
-            }
-            else
-            {
-                return std::pointer_traits<direct_header_pointer>::pointer_to(fields);
-            }
-        }
-
         static upstream_pointer make_upstream_pointer(Upstream& upstream_resource) noexcept
         {
-            if constexpr (std::is_constructible_v<upstream_pointer, Upstream*>)
+            if constexpr (requires {
+                std::pointer_traits<upstream_pointer>::pointer_to(upstream_resource); })
+            {
+                return std::pointer_traits<upstream_pointer>::pointer_to(upstream_resource);
+            }
+            else if constexpr (std::is_constructible_v<upstream_pointer, Upstream*>)
             {
                 return static_cast<upstream_pointer>(&upstream_resource);
             }
