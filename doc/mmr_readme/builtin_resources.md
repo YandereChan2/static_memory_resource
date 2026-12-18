@@ -72,7 +72,7 @@ struct null_memory_resource
 {
     using void_pointer = void*;
 
-    void* allocate(
+    [[noreturn]] void* allocate(
         std::size_t bytes,
         std::size_t alignment = alignof(std::max_align_t));
 
@@ -87,7 +87,7 @@ struct null_memory_resource
 
 `Yc::mmr::null_memory_resource` 是一个“永远无法分配”的资源：
 
-- `allocate` 不论参数为何，都抛出 `std::bad_alloc`。
+- `allocate` 不论参数为何，都抛出 `std::bad_alloc`，并标记为 `[[noreturn]]`；
 - `deallocate` 什么也不做，并且是 `noexcept`。
 
 它适合用于：
@@ -185,7 +185,7 @@ resource.deallocate(p, 64);
 | `void_pointer` | `void*` | `void*` | `void*` |
 | 相等比较 | 所有实例相等 | 所有实例相等 | 所有实例相等 |
 | `is_always_equal::value` | `true` | `true` | `true` |
-| `allocate` 行为 | 转发到全局 `operator new` | 总是抛出 `std::bad_alloc` | 不返回；调用即未定义行为 |
+| `allocate` 行为 | 转发到全局 `operator new` | 总是抛出 `std::bad_alloc`，标记为 `[[noreturn]]` | 不返回；调用即未定义行为，标记为 `[[noreturn]]` |
 | `deallocate` 行为 | 转发到匹配的全局 `operator delete` | 不做任何事 | 不做任何事 |
 
 ## 注解
@@ -193,5 +193,6 @@ resource.deallocate(p, 64);
 - 这几个资源自身不保存任何状态，因此使用它们的 `allocator` 是空类。
 - `new_delete_resource` 的 `deallocate` 只使用调用者传入的对齐参数；大小参数被忽略。
 - `null_memory_resource` 的 `deallocate` 可以接受任意指针和大小，但不会解引用这些参数。
+- `null_memory_resource` 的 `allocate` 一定会抛出异常，因此同样标记为 `[[noreturn]]`；
 - `unreachable_memory_resource` 的 `allocate` 不可被调用；它用于表达编译器可以假定的不可达路径。
 - 这三者都可以作为 `monotonic_buffer_resource` 的上游；使用 `null_memory_resource` 时，初始缓冲区耗尽后分配抛出 `std::bad_alloc`；使用 `unreachable_memory_resource` 时，初始缓冲区耗尽后的分配是未定义行为。

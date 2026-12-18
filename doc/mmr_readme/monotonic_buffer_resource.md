@@ -82,7 +82,7 @@ Yc::mmr::monotonic_buffer_resource<> resource{
 
 上游资源可以是有状态或无状态的，也可以是 `std::pmr::memory_resource` 这样的多态资源类型。
 
-如果能够严格保证初始缓冲区不会被耗尽，可以把上游设为 [`unreachable_memory_resource`](builtin_resources.md#unreachable_memory_resource)，从而去掉回退分配路径。注意：一旦初始缓冲区耗尽，调用上游分配就是未定义行为，不会抛出 `std::bad_alloc`。
+如果能够严格保证初始缓冲区不会被耗尽，可以把上游设为 [`unreachable_memory_resource`](builtin_resources.md#unreachable_memory_resource)，让编译器可以据此优化回退分配路径。`unreachable_memory_resource` 和其他资源一样遵循通用的上游接口，具体资源不会针对它做特殊分支。注意：一旦初始缓冲区耗尽，调用上游分配就是未定义行为，不会抛出 `std::bad_alloc`。
 
 ## 成员类型
 
