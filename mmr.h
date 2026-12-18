@@ -781,7 +781,7 @@ namespace Yc::mmr
         std::size_t ChunkSize = 4096,
         memory_resource Upstream = new_delete_resource,
         details::allocator_pointer_t<Upstream> UpstreamPtr = nullptr>
-    class lifo_chrunk_resource
+    class lifo_chunk_resource
         : private details::allocator_storage<
             Upstream, typename memory_resource_traits<Upstream>::memory_resource_pointer,
             UpstreamPtr,
@@ -855,32 +855,32 @@ namespace Yc::mmr
         static constexpr size_type chunk_alignment = ChunkSize;
         static constexpr size_type default_alignment = alignof(std::max_align_t);
 
-        constexpr lifo_chrunk_resource() noexcept
+        constexpr lifo_chunk_resource() noexcept
             requires compile_time_upstream
         = default;
 
-        explicit lifo_chrunk_resource(upstream_pointer upstream_resource)
+        explicit lifo_chunk_resource(upstream_pointer upstream_resource)
             requires (!compile_time_upstream)
             : upstream_storage(upstream_resource)
         {
         }
 
-        explicit lifo_chrunk_resource(Upstream& upstream_resource)
+        explicit lifo_chunk_resource(Upstream& upstream_resource)
             requires (!compile_time_upstream)
             : upstream_storage(make_upstream_pointer(upstream_resource))
         {
         }
 
-        ~lifo_chrunk_resource()
+        ~lifo_chunk_resource()
         {
             release_direct_blocks();
             release_chunks();
         }
 
-        lifo_chrunk_resource(const lifo_chrunk_resource&) = delete;
-        lifo_chrunk_resource& operator=(const lifo_chrunk_resource&) = delete;
-        lifo_chrunk_resource(lifo_chrunk_resource&&) = delete;
-        lifo_chrunk_resource& operator=(lifo_chrunk_resource&&) = delete;
+        lifo_chunk_resource(const lifo_chunk_resource&) = delete;
+        lifo_chunk_resource& operator=(const lifo_chunk_resource&) = delete;
+        lifo_chunk_resource(lifo_chunk_resource&&) = delete;
+        lifo_chunk_resource& operator=(lifo_chunk_resource&&) = delete;
 
         [[nodiscard]] void_pointer allocate(
             size_type bytes,
@@ -969,7 +969,7 @@ namespace Yc::mmr
             }
         }
 
-        bool operator==(const lifo_chrunk_resource& other) const noexcept
+        bool operator==(const lifo_chunk_resource& other) const noexcept
         {
             return this == &other;
         }
@@ -1380,5 +1380,5 @@ namespace Yc::mmr
     };
 
     static_assert(memory_resource<monotonic_buffer_resource<>>);
-    static_assert(memory_resource<lifo_chrunk_resource<>>);
+    static_assert(memory_resource<lifo_chunk_resource<>>);
 }

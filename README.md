@@ -9,7 +9,7 @@ C++23 header-only 设施，命名空间为 `Yc::mmr`。`mmr` 表示 Monomorphic 
 - 标准分配器 `Yc::mmr::allocator`
 - 无状态资源 `Yc::mmr::new_delete_resource`、`Yc::mmr::null_memory_resource` 与 `Yc::mmr::unreachable_memory_resource`
 - 单调缓冲区资源 `Yc::mmr::monotonic_buffer_resource`
-- 面向近似 LIFO 模式的可配置 chunk 池 `Yc::mmr::lifo_chrunk_resource`
+- 面向近似 LIFO 模式的可配置 chunk 池 `Yc::mmr::lifo_chunk_resource`
 
 资源位置在编译期已知或资源无状态时，`allocator` 是空类；无法静态确定时，分配器保存资源指针。单调资源先使用初始缓冲区，耗尽后向上游资源申请新块，并在析构时统一归还。池资源优先使用最新 chunk 的剩余空间，释放时优先回收最新 chunk 的尾部；最新 chunk 完全空出后归还上游。
 
@@ -48,7 +48,7 @@ git submodule update --remote --merge
   - [`allocator`](doc/mmr_readme/allocator.md)
   - [内置资源](doc/mmr_readme/builtin_resources.md)
   - [`monotonic_buffer_resource`](doc/mmr_readme/monotonic_buffer_resource.md)
-  - [`lifo_chrunk_resource`](doc/mmr_readme/lifo_chrunk_resource.md)
+  - [`lifo_chunk_resource`](doc/mmr_readme/lifo_chunk_resource.md)
 
 ## 快速开始
 

@@ -35,7 +35,7 @@ template<
     std::size_t ChunkSize = 4096,
     memory_resource Upstream = new_delete_resource,
     /* memory-resource-pointer */ UpstreamPtr = nullptr>
-class lifo_chrunk_resource;
+class lifo_chunk_resource;
 ```
 
 这组设施描述内存资源，并在此之上提供标准分配器和两种分配策略。中心的约束是 `Yc::mmr::memory_resource`：一个类型只要能被平等比较，并同时提供带对齐和不带对齐的分配、释放接口，就满足该约束。
@@ -45,7 +45,7 @@ class lifo_chrunk_resource;
 - 资源的 `is_always_equal::value` 为真（默认对应无状态/空类资源），或指向资源的指针可以在模板实参中给出时，`allocator` 是空类，并且可以直接默认构造。
 - 资源无法静态确定时，`allocator` 保存一个资源指针，并通过构造函数传入该指针。
 - `monotonic_buffer_resource` 先使用一块初始缓冲区；缓冲区耗尽后向上游资源申请新块，并在自身析构时归还这些块。也可以调用 `release()` 提前归还所有上游块，并把分配位置重置到初始缓冲区开头。
-- `lifo_chrunk_resource` 用可配置大小的 chunk 组成最新块优先的池；分配优先使用最新 chunk 的剩余空间，释放时优先回收最新 chunk 的尾部，最新 chunk 完全空出后归还上游。
+- `lifo_chunk_resource` 用可配置大小的 chunk 组成最新块优先的池；分配优先使用最新 chunk 的剩余空间，释放时优先回收最新 chunk 的尾部，最新 chunk 完全空出后归还上游。
 
 所有设施均位于命名空间 `Yc::mmr` 中，不向 `std` 添加任何声明。`mmr` 是 Monomorphic Memory Resource 的缩写。
 
@@ -61,7 +61,7 @@ class lifo_chrunk_resource;
 | [`null_memory_resource`](builtin_resources.md#null_memory_resource) | 分配必定失败的无状态资源 |
 | [`unreachable_memory_resource`](builtin_resources.md#unreachable_memory_resource) | 分配路径不可达的无状态资源 |
 | [`monotonic_buffer_resource`](monotonic_buffer_resource.md) | 带初始缓冲区和上游回退的单调资源 |
-| [`lifo_chrunk_resource`](lifo_chrunk_resource.md) | 面向近似 LIFO 模式的可配置 chunk 池，默认 chunk 为 4096 字节 |
+| [`lifo_chunk_resource`](lifo_chunk_resource.md) | 面向近似 LIFO 模式的可配置 chunk 池，默认 chunk 为 4096 字节 |
 
 ## memory_resource_traits
 
@@ -142,7 +142,7 @@ inline constexpr bool is_memory_resource_v =
 
 ## 占位模板参数
 
-`allocator` 的第三个模板参数、`monotonic_buffer_resource` 的第四个模板参数，以及 `lifo_chrunk_resource` 的 `UpstreamPtr` 模板参数，在本文档中写作：
+`allocator` 的第三个模板参数、`monotonic_buffer_resource` 的第四个模板参数，以及 `lifo_chunk_resource` 的 `UpstreamPtr` 模板参数，在本文档中写作：
 
 ```C++
 /* memory-resource-pointer */
@@ -152,7 +152,7 @@ inline constexpr bool is_memory_resource_v =
 
 - 这几个位置都是非类型模板参数；实参是资源地址，而不是类型。
 - 对于 `allocator<T, Res, Ptr>`，它指向 `Res` 的实例。
-- 对于 `monotonic_buffer_resource<... UpstreamPtr>` 和 `lifo_chrunk_resource<... UpstreamPtr>`，它指向 `Upstream` 的实例。
+- 对于 `monotonic_buffer_resource<... UpstreamPtr>` 和 `lifo_chunk_resource<... UpstreamPtr>`，它指向 `Upstream` 的实例。
 - 它的实际类型是 `memory_resource_traits<Res>::memory_resource_pointer`（或 `memory_resource_traits<Upstream>::memory_resource_pointer`）。
 - 如果该类型不能作为非类型模板参数，或者不能由 `nullptr` 隐式初始化，那么该位置会退化为一个只能表示空值的占位类型。
 - 默认值为 `nullptr`。非空表示资源的地址在编译期已经确定，此时使用该资源的设施不需要保存运行时指针；为空时，是否还需要运行时指针由资源的 `is_always_equal` 和具体构造函数决定。
@@ -189,7 +189,7 @@ using allocator_pointer =
 | [`null_memory_resource`](builtin_resources.md#null_memory_resource) | 始终为空类 |
 | [`unreachable_memory_resource`](builtin_resources.md#unreachable_memory_resource) | 始终为空类 |
 | [`monotonic_buffer_resource`](monotonic_buffer_resource.md) | 不适用；它必须保存分配状态 |
-| [`lifo_chrunk_resource`](lifo_chrunk_resource.md) | 不适用；它保存分配状态 |
+| [`lifo_chunk_resource`](lifo_chunk_resource.md) | 不适用；它保存分配状态 |
 
 `allocator` 为空类时可以直接默认构造，且所有同类型实例相等；非空时不能默认构造，必须传入资源指针。
 
@@ -256,7 +256,7 @@ void* p = resource.allocate(64, 64);
 ```C++
 #include "mmr.h"
 
-Yc::mmr::lifo_chrunk_resource<> pool;
+Yc::mmr::lifo_chunk_resource<> pool;
 void* a = pool.allocate(64);
 void* b = pool.allocate(32);
 
@@ -276,8 +276,8 @@ pool.deallocate(a, 64);
 - `allocator` 遵守标准分配器的基本要求，可与 `std::allocator_traits` 和标准容器配合。
 - `allocator` 的 `operator==` 比较的是**保存的资源指针指向的资源对象**，不是指针地址；空类分配器恒等。
 - `monotonic_buffer_resource` 的 `operator==` 比较对象身份；它是不可复制、不可移动的。
-- `lifo_chrunk_resource` 的 `operator==` 比较对象身份；它是不可复制、不可移动的。
-- `lifo_chrunk_resource` 不会立即复用非顶端释放的内存；它优先回收最新 chunk 的尾部空间。
+- `lifo_chunk_resource` 的 `operator==` 比较对象身份；它是不可复制、不可移动的。
+- `lifo_chunk_resource` 不会立即复用非顶端释放的内存；它优先回收最新 chunk 的尾部空间。
 - 这些设施不提供线程同步；多个线程同时使用同一个资源需要外部同步。
 - 资源分配出的对象生命周期由调用者管理；分配器只负责原始内存。
 - 资源接口中的大小以字节为单位；`allocator::allocate(n)` 的 `n` 是元素个数，字节数按 `n * sizeof(T)` 计算。
@@ -290,4 +290,4 @@ pool.deallocate(a, 64);
 | [`allocator`](allocator.md) | 标准分配器适配、空类条件、比较语义和 fancy pointer |
 | [内置资源](builtin_resources.md) | `new_delete_resource`、`null_memory_resource` 与 `unreachable_memory_resource` |
 | [`monotonic_buffer_resource`](monotonic_buffer_resource.md) | 静态/动态初始缓冲区、上游资源和析构释放 |
-| [`lifo_chrunk_resource`](lifo_chrunk_resource.md) | 可配置 chunk 大小、最新块优先、尾部回收和直接大块 |
+| [`lifo_chunk_resource`](lifo_chunk_resource.md) | 可配置 chunk 大小、最新块优先、尾部回收和直接大块 |

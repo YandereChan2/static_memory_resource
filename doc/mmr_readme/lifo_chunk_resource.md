@@ -1,14 +1,14 @@
-# Yc::mmr::lifo_chrunk_resource
+# Yc::mmr::lifo_chunk_resource
 
 ```C++
 template<
     std::size_t ChunkSize = 4096,
     memory_resource Upstream = new_delete_resource,
     /* memory-resource-pointer */ UpstreamPtr = nullptr>
-class lifo_chrunk_resource;
+class lifo_chunk_resource;
 ```
 
-`Yc::mmr::lifo_chrunk_resource` 面向近似 LIFO 的分配/释放模式：对象通常成批或嵌套地创建，释放顺序大体与创建顺序相反，但允许少量乱序。
+`Yc::mmr::lifo_chunk_resource` 面向近似 LIFO 的分配/释放模式：对象通常成批或嵌套地创建，释放顺序大体与创建顺序相反，但允许少量乱序。
 
 它适合：
 
@@ -50,11 +50,11 @@ class lifo_chrunk_resource;
 ## 构造与析构
 
 ```C++
-constexpr lifo_chrunk_resource() noexcept
+constexpr lifo_chunk_resource() noexcept
     requires /* 上游地址在编译期确定或上游无状态 */;
 
-explicit lifo_chrunk_resource(upstream_resource_pointer upstream);
-explicit lifo_chrunk_resource(Upstream& upstream);
+explicit lifo_chunk_resource(upstream_resource_pointer upstream);
+explicit lifo_chunk_resource(Upstream& upstream);
 ```
 
 - 上游无状态，或 `UpstreamPtr` 非空时，可以默认构造；
@@ -130,7 +130,7 @@ void deallocate(
 
 int main()
 {
-    Yc::mmr::lifo_chrunk_resource<> pool;
+    Yc::mmr::lifo_chunk_resource<> pool;
 
     void* a = pool.allocate(64);
     void* b = pool.allocate(32);
@@ -148,14 +148,14 @@ int main()
 
 ```C++
 MyUpstream upstream;
-Yc::mmr::lifo_chrunk_resource<4096, MyUpstream> pool{upstream};
+Yc::mmr::lifo_chunk_resource<4096, MyUpstream> pool{upstream};
 ```
 
 编译期上游：
 
 ```C++
 inline MyUpstream upstream;
-using pool_type = Yc::mmr::lifo_chrunk_resource<4096, MyUpstream, &upstream>;
+using pool_type = Yc::mmr::lifo_chunk_resource<4096, MyUpstream, &upstream>;
 pool_type pool; // 默认构造，不需要保存运行时上游指针
 ```
 
