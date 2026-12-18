@@ -8,6 +8,7 @@
 #include <memory_resource>
 #include <new>
 #include <type_traits>
+#include <utility>
 #include "third_party/intrusive_forward_list/intrusive_forward_list.h"
 #include "third_party/intrusive_list/intrusive_list.h"
 
@@ -410,10 +411,33 @@ namespace Yc::mmr
         bool operator==(const null_memory_resource&) const noexcept = default;
     };
 
+    struct unreachable_memory_resource
+    {
+        using void_pointer = void*;
+
+        [[noreturn]] void* allocate(
+            std::size_t,
+            std::size_t = alignof(std::max_align_t))
+        {
+            std::unreachable();
+        }
+
+        void deallocate(
+            void*,
+            std::size_t,
+            std::size_t = alignof(std::max_align_t)) noexcept
+        {
+        }
+
+        bool operator==(const unreachable_memory_resource&) const noexcept = default;
+    };
+
     static_assert(memory_resource<new_delete_resource>);
     static_assert(memory_resource<null_memory_resource>);
+    static_assert(memory_resource<unreachable_memory_resource>);
     static_assert(std::is_empty_v<new_delete_resource>);
     static_assert(std::is_empty_v<null_memory_resource>);
+    static_assert(std::is_empty_v<unreachable_memory_resource>);
 
     template<auto Buffer = nullptr, std::size_t Length = 0,
         memory_resource Upstream = new_delete_resource,
@@ -696,45 +720,53 @@ namespace Yc::mmr
 
         std::byte* allocate_block(size_type bytes, size_type alignment)
         {
-            const size_type data_alignment = alignment == 0 ? 1 : alignment;
-            const size_type block_alignment =
-                data_alignment > alignof(block) ? data_alignment : alignof(block);
-
-            const size_type max = (std::numeric_limits<size_type>::max)();
-            if (data_alignment - 1 > max - sizeof(block))
+            if constexpr (std::is_same_v<Upstream, unreachable_memory_resource>)
             {
-                throw std::bad_alloc{};
+                // Do not instantiate fallback code after an allocation that never returns.
+                std::unreachable();
             }
-
-            const size_type overhead = sizeof(block) + data_alignment - 1;
-            if (bytes > max - overhead)
+            else
             {
-                throw std::bad_alloc{};
+                const size_type data_alignment = alignment == 0 ? 1 : alignment;
+                const size_type block_alignment =
+                    data_alignment > alignof(block) ? data_alignment : alignof(block);
+
+                const size_type max = (std::numeric_limits<size_type>::max)();
+                if (data_alignment - 1 > max - sizeof(block))
+                {
+                    throw std::bad_alloc{};
+                }
+
+                const size_type overhead = sizeof(block) + data_alignment - 1;
+                if (bytes > max - overhead)
+                {
+                    throw std::bad_alloc{};
+                }
+
+                const size_type total = bytes + overhead;
+                auto p = this->resource().allocate(total, block_alignment);
+                auto* raw = static_cast<std::byte*>(
+                    static_cast<void*>(std::to_address(p)));
+
+                void* data = raw + sizeof(block);
+                size_type space = total - sizeof(block);
+                data = std::align(data_alignment, bytes, data, space);
+                if (data == nullptr)
+                {
+                    this->resource().deallocate(p, total, block_alignment);
+                    throw std::bad_alloc{};
+                }
+
+                ::new (static_cast<void*>(raw))
+                    block{p, total, block_alignment};
+                blocks_.push_front(*reinterpret_cast<block*>(
+                    static_cast<void*>(raw)));
+
+                auto* aligned_data = static_cast<std::byte*>(data);
+                current_ = make_byte_pointer(aligned_data + bytes);
+                end_ = make_byte_pointer(aligned_data + space);
+                return aligned_data;
             }
-
-            const size_type total = bytes + overhead;
-            auto p = this->resource().allocate(total, block_alignment);
-            auto* raw = static_cast<std::byte*>(
-                static_cast<void*>(std::to_address(p)));
-
-            void* data = raw + sizeof(block);
-            size_type space = total - sizeof(block);
-            data = std::align(data_alignment, bytes, data, space);
-            if (data == nullptr)
-            {
-                this->resource().deallocate(p, total, block_alignment);
-                throw std::bad_alloc{};
-            }
-
-            ::new (static_cast<void*>(raw))
-                block{p, total, block_alignment};
-            blocks_.push_front(*reinterpret_cast<block*>(
-                static_cast<void*>(raw)));
-
-            auto* aligned_data = static_cast<std::byte*>(data);
-            current_ = make_byte_pointer(aligned_data + bytes);
-            end_ = make_byte_pointer(aligned_data + space);
-            return aligned_data;
         }
 
         void release_blocks() noexcept

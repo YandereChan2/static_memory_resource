@@ -7,7 +7,7 @@ C++23 header-only 设施，命名空间为 `Yc::mmr`。`mmr` 表示 Monomorphic 
 - `Yc::mmr::memory_resource_traits`
 - `Yc::mmr::memory_resource` 概念与 `Yc::mmr::is_memory_resource`
 - 标准分配器 `Yc::mmr::allocator`
-- 无状态资源 `Yc::mmr::new_delete_resource` 与 `Yc::mmr::null_memory_resource`
+- 无状态资源 `Yc::mmr::new_delete_resource`、`Yc::mmr::null_memory_resource` 与 `Yc::mmr::unreachable_memory_resource`
 - 单调缓冲区资源 `Yc::mmr::monotonic_buffer_resource`
 - 面向近似 LIFO 模式的可配置 chunk 池 `Yc::mmr::lifo_pool_resource`
 
@@ -75,7 +75,7 @@ int main()
 - header-only，直接包含 `mmr.h`
 - 依赖目录中的两个侵入式链表头文件必须可用
 - MSVC 在非 UTF-8 代码页下建议使用 `/utf-8`
-- 分配失败通过 `std::bad_alloc` 报告；`null_memory_resource` 总是抛出该异常
+- 分配失败通过 `std::bad_alloc` 报告；`null_memory_resource` 总是抛出该异常；`unreachable_memory_resource` 被调用则是未定义行为
 
 ## 许可证
 

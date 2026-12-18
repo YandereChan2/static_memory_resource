@@ -22,6 +22,7 @@ class allocator;
 
 struct new_delete_resource;
 struct null_memory_resource;
+struct unreachable_memory_resource;
 
 template<
     auto Buffer = nullptr,
@@ -58,6 +59,7 @@ class lifo_pool_resource;
 | [`allocator`](allocator.md) | 适配内存资源的标准分配器 |
 | [`new_delete_resource`](builtin_resources.md#new_delete_resource) | 使用全局 `operator new` / `operator delete` 的无状态资源 |
 | [`null_memory_resource`](builtin_resources.md#null_memory_resource) | 分配必定失败的无状态资源 |
+| [`unreachable_memory_resource`](builtin_resources.md#unreachable_memory_resource) | 分配路径不可达的无状态资源 |
 | [`monotonic_buffer_resource`](monotonic_buffer_resource.md) | 带初始缓冲区和上游回退的单调资源 |
 | [`lifo_pool_resource`](lifo_pool_resource.md) | 面向近似 LIFO 模式的可配置 chunk 池，默认 chunk 为 4096 字节 |
 
@@ -185,6 +187,7 @@ using allocator_pointer =
 | [`allocator`](allocator.md) | 编译期资源指针非空，或资源 `is_always_equal::value` 为真 |
 | [`new_delete_resource`](builtin_resources.md#new_delete_resource) | 始终为空类 |
 | [`null_memory_resource`](builtin_resources.md#null_memory_resource) | 始终为空类 |
+| [`unreachable_memory_resource`](builtin_resources.md#unreachable_memory_resource) | 始终为空类 |
 | [`monotonic_buffer_resource`](monotonic_buffer_resource.md) | 不适用；它必须保存分配状态 |
 | [`lifo_pool_resource`](lifo_pool_resource.md) | 不适用；它保存分配状态 |
 
@@ -285,6 +288,6 @@ pool.deallocate(a, 64);
 | 文档 | 内容 |
 |:-|:-|
 | [`allocator`](allocator.md) | 标准分配器适配、空类条件、比较语义和 fancy pointer |
-| [内置资源](builtin_resources.md) | `new_delete_resource` 与 `null_memory_resource` |
+| [内置资源](builtin_resources.md) | `new_delete_resource`、`null_memory_resource` 与 `unreachable_memory_resource` |
 | [`monotonic_buffer_resource`](monotonic_buffer_resource.md) | 静态/动态初始缓冲区、上游资源和析构释放 |
 | [`lifo_pool_resource`](lifo_pool_resource.md) | 可配置 chunk 大小、最新块优先、尾部回收和直接大块 |
